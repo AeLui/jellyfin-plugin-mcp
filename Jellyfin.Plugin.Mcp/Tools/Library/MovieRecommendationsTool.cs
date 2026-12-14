@@ -82,9 +82,20 @@ public sealed class MovieRecommendationsTool : LibraryToolBase
 
         // The baselines (recently played and liked movies, and their directors and actors) come from the parent. A library-
         // restricted token without a library asks once per allowed library, so no baseline comes from another library.
-        IEnumerable<Guid> parents = libraryId is { } id ? [id]
-            : scope.IsRestricted ? _lookup.AllowedLibraries(scope).Select(l => l.Id).ToList()
-            : [Guid.Empty];
+        IEnumerable<Guid> parents;
+        if (libraryId is { } id)
+        {
+            parents = [id];
+        }
+        else if (scope.IsRestricted)
+        {
+            parents = _lookup.AllowedLibraries(scope).Select(l => l.Id).ToList();
+        }
+        else
+        {
+            parents = [Guid.Empty];
+        }
+
         var categories = new List<object>();
         foreach (var parent in parents)
         {

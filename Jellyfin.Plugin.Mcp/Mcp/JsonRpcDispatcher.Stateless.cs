@@ -6,10 +6,10 @@ using System.Threading.Tasks;
 
 namespace Jellyfin.Plugin.Mcp.Mcp;
 
-/// <summary>
+/// <content>
 /// Stateless MCP (2026-07-28 and later): no handshake, every request carries its version in a header and in
 /// <c>_meta</c>, and errors map to HTTP status codes.
-/// </summary>
+/// </content>
 public sealed partial class JsonRpcDispatcher
 {
     /// <summary>How long clients may cache <c>server/discover</c> and <c>tools/list</c> results.</summary>

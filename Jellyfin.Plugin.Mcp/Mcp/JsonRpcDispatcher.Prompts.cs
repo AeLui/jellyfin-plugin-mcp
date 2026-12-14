@@ -2,9 +2,9 @@ using System.Text.Json;
 
 namespace Jellyfin.Plugin.Mcp.Mcp;
 
-/// <summary>
+/// <content>
 /// The <c>prompts/list</c> and <c>prompts/get</c> methods, shared by both protocol eras.
-/// </summary>
+/// </content>
 public sealed partial class JsonRpcDispatcher
 {
     private void WritePromptsList(Utf8JsonWriter writer, McpPrincipal principal, bool stateless)
