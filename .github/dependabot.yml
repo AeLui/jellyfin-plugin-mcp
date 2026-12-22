@@ -1,0 +1,35 @@
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+    groups:
+      nuget:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      # Pinned to the Jellyfin version the plugin targets (targetAbi); bumped by hand.
+      # Listing update types keeps security updates enabled.
+      - dependency-name: 'Jellyfin.*'
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+      # The major version follows the target framework (net10.0).
+      - dependency-name: 'Microsoft.AspNetCore.*'
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+    groups:
+      actions:
+        patterns: ['*']
