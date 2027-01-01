@@ -9,6 +9,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "1.1.0: better search and a new chapters tool. jellyfin_search now uses Jellyfin's own search, including installed search plugins, and returns the best matches first. The text is optional: filter by watched, favorite, rating, 4K, audio or subtitle language, and sort by date, rating, runtime and more. New tool jellyfin_get_chapters lists chapters and intro, recap and outro segments, so the assistant can skip an intro or jump to a chapter. No changes to existing result shapes.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/AeLui/jellyfin-plugin-mcp/releases/download/v1.1.0/jellyfin-plugin-mcp_1.1.0.0.zip",
+        "checksum": "ab1a265492b481c21bd25d7a06ebbe7d",
+        "timestamp": "2027-01-01T17:59:21Z"
+      },
+      {
         "version": "1.0.1.0",
         "changelog": "1.0.1: maintenance release, with no changes to tools or result shapes. Updates the build analyzers and test dependencies (no known vulnerabilities in the plugin's dependencies).",
         "targetAbi": "12.4.0.0",
