@@ -177,15 +177,15 @@ public class McpControllerTests
     }
 
     [Fact]
-    public void Registrator_RegistersExactly29Tools()
+    public void Registrator_RegistersExactly30Tools()
     {
         var services = new ServiceCollection();
         new PluginServiceRegistrator().RegisterServices(services, new Mock<IServerApplicationHost>().Object);
 
         var tools = services.Where(d => d.ServiceType == typeof(IMcpTool)).Select(d => d.ImplementationType!).ToList();
 
-        Assert.Equal(29, tools.Count);
-        Assert.Equal(29, tools.Distinct().Count());
+        Assert.Equal(30, tools.Count);
+        Assert.Equal(30, tools.Distinct().Count());
     }
 
     [Fact]
@@ -196,8 +196,8 @@ public class McpControllerTests
 
         var tools = scope.ServiceProvider.GetServices<IMcpTool>().ToList();
 
-        Assert.Equal(29, tools.Count);
-        Assert.Equal(29, tools.Select(t => t.Title).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(30, tools.Count);
+        Assert.Equal(30, tools.Select(t => t.Title).Distinct(StringComparer.Ordinal).Count());
         foreach (var tool in tools)
         {
             Assert.False(string.IsNullOrWhiteSpace(tool.Title), tool.Name);
