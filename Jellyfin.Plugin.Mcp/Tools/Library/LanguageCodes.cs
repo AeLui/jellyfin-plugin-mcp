@@ -32,7 +32,7 @@ internal static class LanguageCodes
             return [Undefined];
         }
 
-        var culture = value.Length == 0 ? null : localization.FindLanguageInfo(value);
+        var culture = value.Length == 0 ? null : localization.FindLanguageInfo(value) ?? FindByCommonName(localization, value);
         return culture is null
             ? throw new ToolException($"Invalid argument '{argumentName}': unknown language")
             : culture.ThreeLetterISOLanguageNames
@@ -40,4 +40,13 @@ internal static class LanguageCodes
                 .Where(c => !string.IsNullOrEmpty(c))
                 .Select(c => c.ToLowerInvariant());
     }
+
+    // FindLanguageInfo (v12.4) only knows whole display names: "Spanish; Castilian", "Greek, Modern (1453-)".
+    // Languages with a two-letter code go first, so that "Dutch" is not "Dutch, Middle (ca.1050-1350)".
+    private static CultureDto? FindByCommonName(ILocalizationManager localization, string value)
+        => localization.GetCultures()
+            .OrderBy(c => string.IsNullOrEmpty(c.TwoLetterISOLanguageName))
+            .FirstOrDefault(c => c.DisplayName.Split(';').Any(n => string.Equals(CommonName(n), value, StringComparison.OrdinalIgnoreCase)));
+
+    private static string CommonName(string name) => name.Split(',', '(')[0].Trim();
 }

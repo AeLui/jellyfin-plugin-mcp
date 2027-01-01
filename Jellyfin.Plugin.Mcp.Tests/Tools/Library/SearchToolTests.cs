@@ -245,6 +245,40 @@ public class SearchToolTests
         Assert.Equal(new[] { "de", "ger", "deu", "und" }, Assert.Single(_queries).AudioLanguages);
     }
 
+    // Jellyfin 12.4 only matches its full display names, such as "Spanish; Castilian".
+    [Theory]
+    [InlineData("Spanish", "es", "spa")]
+    [InlineData("castilian", "es", "spa")]
+    [InlineData("Greek", "el", "ell")]
+    [InlineData("Occitan", "oc", "oci")]
+    [InlineData("Dutch", "nl", "nld", "dut")]
+    public async Task Languages_CommonName_MatchesLongDisplayName(string language, params string[] expected)
+    {
+        _localization.Setup(l => l.GetCultures()).Returns(
+        [
+            new CultureDto("Dutch, Middle (ca.1050-1350)", "Dutch, Middle (ca.1050-1350)", string.Empty, ["dum"]),
+            new CultureDto("Dutch; Flemish", "Dutch; Flemish", "nl", ["nld", "dut"]),
+            new CultureDto("Spanish; Castilian", "Spanish; Castilian", "es", ["spa"]),
+            new CultureDto("Spanish; Latin", "Spanish; Latin", "es-419", ["spa"]),
+            new CultureDto("Greek, Modern (1453-)", "Greek, Modern (1453-)", "el", ["ell"]),
+            new CultureDto("Occitan (post 1500); Provençal", "Occitan (post 1500); Provençal", "oc", ["oci"]),
+        ]);
+
+        await Run($$"""{"audioLanguages":["{{language}}"]}""");
+
+        Assert.Equal(expected, Assert.Single(_queries).AudioLanguages);
+    }
+
+    [Theory]
+    [InlineData("Modern")]
+    [InlineData("1453-")]
+    public async Task Languages_PartOfAName_IsNotALanguage(string language)
+    {
+        _localization.Setup(l => l.GetCultures()).Returns([new CultureDto("Greek, Modern (1453-)", "Greek, Modern (1453-)", "el", ["ell"])]);
+
+        await Fails($$"""{"audioLanguages":["{{language}}"]}""");
+    }
+
     [Theory]
     [InlineData("klingonish")]
     [InlineData(" ")]
