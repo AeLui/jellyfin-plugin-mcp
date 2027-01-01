@@ -15,6 +15,7 @@ using Jellyfin.Plugin.Mcp.Tools.Library;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Globalization;
 using MediaBrowser.Model.Library;
 using MediaBrowser.Model.Querying;
 using Moq;
@@ -30,6 +31,7 @@ public class SearchToolTests
     private readonly Mock<IUserDataManager> _userData = new();
     private readonly Mock<IUserViewManager> _views = new();
     private readonly Mock<IPluginSettings> _settings = new();
+    private readonly Mock<ILocalizationManager> _localization = new();
     private readonly FakeSearch _search = new();
     private readonly Guid _allowedRoot = Guid.NewGuid();
     private readonly List<BaseItem> _items = [];
@@ -58,7 +60,7 @@ public class SearchToolTests
             });
     }
 
-    private SearchTool Tool() => new(_users.Object, _settings.Object, _userData.Object, _library.Object, new ItemLookup(_library.Object, _views.Object), _search.Object);
+    private SearchTool Tool() => new(_users.Object, _settings.Object, _userData.Object, _library.Object, new ItemLookup(_library.Object, _views.Object), _search.Object, _localization.Object);
 
     private Task<ToolResult> Run(string json) => Tool().ExecuteAsync(new ToolArguments(JsonDocument.Parse(json).RootElement.Clone()), _principal, CancellationToken.None);
 
@@ -187,6 +189,163 @@ public class SearchToolTests
         Assert.Empty(Names(result));
         Assert.Empty(_queries);
         SchemaAssert.Conforms(Tool(), result);
+    }
+
+    private async Task<ToolException> Fails(string json) => await Assert.ThrowsAsync<ToolException>(() => Run(json));
+
+    private void Language(string two, string[] three, params string[] spokenAs)
+    {
+        foreach (var name in spokenAs)
+        {
+            _localization.Setup(l => l.FindLanguageInfo(name)).Returns(new CultureDto(name, name, two, three));
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\"query\":\"x\",")]
+    public async Task Filters_MapToQuery(string text)
+    {
+        Found("A", 50);
+
+        await Run($$"""{{{text}}"played":false,"favorite":true,"minCommunityRating":7.5,"is4k":true}""");
+
+        var q = Assert.Single(_queries);
+        Assert.False(q.IsPlayed);
+        Assert.True(q.IsFavorite);
+        Assert.Equal(7.5, q.MinCommunityRating);
+        Assert.True(q.Is4K);
+        Assert.False(q.IncludeOwnedItems);
+    }
+
+    [Theory]
+    [InlineData("es")]
+    [InlineData("spa")]
+    [InlineData(" Spanish ")]
+    public async Task Languages_ExpandToAllStoredCodes(string language)
+    {
+        Language("es", ["spa"], "es", "spa", "Spanish");
+
+        await Run($$"""{"audioLanguages":["{{language}}"]}""");
+        await Run($$"""{"subtitleLanguages":["{{language}}"]}""");
+
+        Assert.Equal(new[] { "es", "spa" }, _queries[0].AudioLanguages);
+        Assert.Empty(_queries[0].SubtitleLanguages);
+        Assert.Equal(new[] { "es", "spa" }, _queries[1].SubtitleLanguages);
+        Assert.Empty(_queries[1].AudioLanguages);
+    }
+
+    [Fact]
+    public async Task Languages_SeveralValuesAndCodes_AreCombinedOnce()
+    {
+        Language("de", ["ger", "deu"], "german", "de");
+
+        await Run("""{"audioLanguages":["german","de","UND"]}""");
+
+        Assert.Equal(new[] { "de", "ger", "deu", "und" }, Assert.Single(_queries).AudioLanguages);
+    }
+
+    [Theory]
+    [InlineData("klingonish")]
+    [InlineData(" ")]
+    public async Task Languages_UnknownOrBlank_IsError(string language)
+    {
+        Assert.Equal("Invalid argument 'audioLanguages': unknown language", (await Fails($$"""{"audioLanguages":["{{language}}"]}""")).Message);
+        Assert.Equal("Invalid argument 'subtitleLanguages': unknown language", (await Fails($$"""{"query":"x","subtitleLanguages":["{{language}}"]}""")).Message);
+        Assert.Empty(_queries);
+    }
+
+    [Theory]
+    [InlineData("""{"played":false}""")]
+    [InlineData("""{"query":"  ","played":false}""")]
+    public async Task NoText_DefaultsToMoviesAndSeriesByName(string json)
+    {
+        await Run(json);
+
+        var q = Assert.Single(_queries);
+        Assert.Equal(new[] { BaseItemKind.Movie, BaseItemKind.Series }, q.IncludeItemTypes);
+        Assert.Equal((ItemSortBy.SortName, SortOrder.Ascending), Assert.Single(q.OrderBy));
+        Assert.Equal(20, q.Limit);
+        Assert.Equal(0, q.StartIndex);
+        Assert.Empty(q.ItemIds);
+        Assert.Empty(_search.Queries);
+    }
+
+    [Fact]
+    public async Task NoText_KeepsRequestedTypes()
+    {
+        Found("Song", 0);
+
+        var result = await Run("""{"types":["audio"],"limit":7,"startIndex":3}""");
+
+        var q = Assert.Single(_queries);
+        Assert.Equal(new[] { BaseItemKind.Audio }, q.IncludeItemTypes);
+        Assert.Equal(7, q.Limit);
+        Assert.Equal(3, q.StartIndex);
+        SchemaAssert.Conforms(Tool(), result);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"query":" "}""")]
+    [InlineData("""{"sortBy":"name","limit":5}""")]
+    public async Task NoCriteria_IsError(string json)
+        => Assert.Equal("Provide 'query' or at least one filter", (await Fails(json)).Message);
+
+    [Theory]
+    [InlineData("name", ItemSortBy.SortName)]
+    [InlineData("date_added", ItemSortBy.DateCreated)]
+    [InlineData("premiere_date", ItemSortBy.PremiereDate)]
+    [InlineData("community_rating", ItemSortBy.CommunityRating)]
+    [InlineData("runtime", ItemSortBy.Runtime)]
+    public async Task SortBy_MapsToJellyfinOrder(string sortBy, ItemSortBy expected)
+    {
+        await Run($$"""{"played":false,"sortBy":"{{sortBy}}","sortOrder":"desc"}""");
+
+        var order = Assert.Single(_queries).OrderBy;
+        Assert.Equal((expected, SortOrder.Descending), order[0]);
+        if (expected == ItemSortBy.SortName)
+        {
+            Assert.Single(order);
+        }
+        else
+        {
+            Assert.Equal((ItemSortBy.SortName, SortOrder.Ascending), order[1]);
+        }
+    }
+
+    [Fact]
+    public async Task SortBy_Random_IsTheOnlyOrder()
+    {
+        await Run("""{"played":false,"sortBy":"random"}""");
+
+        Assert.Equal(ItemSortBy.Random, Assert.Single(Assert.Single(_queries).OrderBy).OrderBy);
+    }
+
+    [Fact]
+    public async Task Text_WithExplicitSort_KeepsQueryOrder()
+    {
+        Found("Short", 10);
+        Found("Long", 90);
+
+        var result = await Run("""{"query":"x","sortBy":"runtime"}""");
+
+        Assert.Equal(new[] { "Short", "Long" }, Names(result));
+    }
+
+    [Theory]
+    [InlineData("""{"minCommunityRating":-1}""", "'minCommunityRating'")]
+    [InlineData("""{"minCommunityRating":11}""", "'minCommunityRating'")]
+    [InlineData("""{"is4k":false}""", "'is4k'")]
+    [InlineData("""{"played":true,"sortBy":"relevance"}""", "'sortBy'")]
+    [InlineData("""{"query":"x","sortOrder":"desc"}""", "'sortOrder'")]
+    [InlineData("""{"query":"x","sortBy":"relevance","sortOrder":"asc"}""", "'sortOrder'")]
+    [InlineData("""{"played":true,"sortBy":"random","sortOrder":"asc"}""", "'sortOrder'")]
+    public async Task InvalidArguments_NameTheArgument(string json, string expected)
+    {
+        Assert.Contains(expected, (await Fails(json)).Message, StringComparison.Ordinal);
+        Assert.Empty(_queries);
+        Assert.Empty(_search.Queries);
     }
 
     [Fact]

@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Jellyfin.Plugin.Mcp.Mcp;
+using MediaBrowser.Model.Globalization;
+
+namespace Jellyfin.Plugin.Mcp.Tools.Library;
+
+/// <summary>
+/// Turns language arguments into the codes Jellyfin stores for audio and subtitle streams.
+/// </summary>
+internal static class LanguageCodes
+{
+    // Jellyfin's language filters (v12.4) match streams without a language for this code.
+    private const string Undefined = "und";
+
+    /// <summary>
+    /// Resolves ISO 639 codes and English language names to every code a media file may carry for them.
+    /// </summary>
+    /// <param name="localization">The localization manager.</param>
+    /// <param name="argumentName">The tool argument, for the error message.</param>
+    /// <param name="values">The languages supplied by the caller.</param>
+    /// <returns>The distinct codes, in lower case; empty when no language was supplied.</returns>
+    /// <exception cref="ToolException">A language is blank or unknown.</exception>
+    public static IReadOnlyList<string> Resolve(ILocalizationManager localization, string argumentName, IReadOnlyList<string> values)
+        => values.SelectMany(v => Codes(localization, argumentName, v.Trim())).Distinct(StringComparer.Ordinal).ToList();
+
+    private static IEnumerable<string> Codes(ILocalizationManager localization, string argumentName, string value)
+    {
+        if (string.Equals(value, Undefined, StringComparison.OrdinalIgnoreCase))
+        {
+            return [Undefined];
+        }
+
+        var culture = value.Length == 0 ? null : localization.FindLanguageInfo(value);
+        return culture is null
+            ? throw new ToolException($"Invalid argument '{argumentName}': unknown language")
+            : culture.ThreeLetterISOLanguageNames
+                .Prepend(culture.TwoLetterISOLanguageName)
+                .Where(c => !string.IsNullOrEmpty(c))
+                .Select(c => c.ToLowerInvariant());
+    }
+}

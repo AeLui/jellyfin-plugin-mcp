@@ -83,7 +83,7 @@ public class RestrictedToolsTests
     }
 
     private SearchTool Search(params BaseItem[] candidates)
-        => new(_w.Users.Object, _w.Settings.Object, _w.UserData.Object, _w.Library.Object, Lookup, FakeSearch.Finding(candidates).Object);
+        => new(_w.Users.Object, _w.Settings.Object, _w.UserData.Object, _w.Library.Object, Lookup, FakeSearch.Finding(candidates).Object, new Mock<MediaBrowser.Model.Globalization.ILocalizationManager>().Object);
 
     private Task<ToolResult> Run(IMcpTool tool, string json) => tool.ExecuteAsync(Args(json), Principal, CancellationToken.None);
 

@@ -51,7 +51,7 @@ public class HiddenContainersTests
 
     // The library mock ignores the candidate ids, so any candidate makes the tool load what Returns() set up.
     private SearchTool Search()
-        => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup(), FakeSearch.Finding(new Movie { Id = Guid.NewGuid() }).Object);
+        => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup(), FakeSearch.Finding(new Movie { Id = Guid.NewGuid() }).Object, new Mock<MediaBrowser.Model.Globalization.ILocalizationManager>().Object);
 
     private Fakes.Playlist Playlist(string name, Guid owner, bool open = false, params Guid[] sharedWith)
     {

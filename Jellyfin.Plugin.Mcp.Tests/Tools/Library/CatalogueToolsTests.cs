@@ -50,7 +50,7 @@ public class CatalogueToolsTests
 
     private ItemLookup Lookup() => new(_library.Object, _views.Object);
 
-    private SearchTool Search(FakeSearch? search = null) => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup(), (search ?? FakeSearch.Finding(new Movie { Id = Guid.NewGuid() })).Object);
+    private SearchTool Search(FakeSearch? search = null) => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup(), (search ?? FakeSearch.Finding(new Movie { Id = Guid.NewGuid() })).Object, new Mock<MediaBrowser.Model.Globalization.ILocalizationManager>().Object);
 
     private BrowseTool Browse() => new(_users.Object, _settings.Object, _userData.Object, Lookup());
 
