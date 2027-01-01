@@ -116,11 +116,19 @@ internal sealed class RestrictedWorld
                     return new QueryResult<BaseItem>(0, hits.Count, hits);
                 }
 
+                // Selected by id: keep only the candidates inside the query's top parents, as the SQL would.
+                var found = q.ItemIds.Length == 0 ? list : list.Where(i => q.ItemIds.Contains(i.Id) && InTopParents(q, i)).ToList();
                 var start = q.StartIndex ?? 0;
-                var page = list.Skip(start).Take(q.Limit ?? int.MaxValue).ToList();
-                return new QueryResult<BaseItem>(start, list.Count, page);
+                var page = found.Skip(start).Take(q.Limit ?? int.MaxValue).ToList();
+                return new QueryResult<BaseItem>(start, found.Count, page);
             });
     }
+
+    private bool InTopParents(InternalItemsQuery query, BaseItem item)
+        => query.TopParentIds.Length == 0
+            || !_collectionFolders.TryGetValue(item.Id, out var folders)
+            || folders.Length == 0
+            || folders.OfType<CollectionFolder>().SelectMany(f => f.PhysicalFolderIds).Any(query.TopParentIds.Contains);
 
     public static ToolArguments Args(string json) => new(JsonDocument.Parse(json).RootElement.Clone());
 

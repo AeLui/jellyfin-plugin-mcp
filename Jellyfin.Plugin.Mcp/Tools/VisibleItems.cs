@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
@@ -65,15 +66,11 @@ public static class VisibleItems
         ArgumentNullException.ThrowIfNull(libraryManager);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(scope);
-        var user = query.User ?? throw new InvalidOperationException("The query must be scoped to a user.");
-        if (!user.Id.Equals(scope.User.Id))
-        {
-            throw new InvalidOperationException("The query must be scoped to the caller's user.");
-        }
+        EnsureCallersUser(query, scope);
 
         LibraryRestriction.Restrict(libraryManager, scope, query);
-        var guarded = scope.IsRestricted ? RestrictedGuarded : Guarded;
-        bool Visible(BaseItem item) => IsVisible(item, user) && (!IsChecked(item) || LibraryRestriction.IsAllowed(libraryManager, scope, item));
+        var guarded = GuardedKinds(scope);
+        bool Visible(BaseItem item) => IsVisibleResult(libraryManager, scope, item);
 
         var types = query.IncludeItemTypes;
         var startIndex = query.StartIndex ?? 0;
@@ -99,8 +96,54 @@ public static class VisibleItems
         }
 
         return new QueryResult<BaseItem>(result.StartIndex, Math.Max(0, result.TotalRecordCount - (result.Items.Count - visible.Count)), visible);
+    }
 
-        bool IsChecked(BaseItem item) => scope.IsRestricted && guarded.Contains(item.GetBaseItemKind());
+    /// <summary>
+    /// Loads the candidates of a search provider that match a query and that the caller may see.
+    /// </summary>
+    /// <remarks>
+    /// The ids only select candidates; they never grant access. <c>LibraryManager.AddUserToQuery</c> (v12.4) skips the
+    /// user's libraries once <c>ItemIds</c> is set, so the query is scoped first (by the token's libraries, the user's
+    /// libraries, or a <c>ParentId</c> the caller has checked) and the ids are added last. Do not reorder this.
+    /// </remarks>
+    /// <param name="libraryManager">The library manager.</param>
+    /// <param name="query">The filters and order; its <c>User</c> must be the scope's user, and its paging is ignored.</param>
+    /// <param name="scope">The user and the token's library restriction.</param>
+    /// <param name="candidateIds">The candidate ids; unknown ids are ignored.</param>
+    /// <returns>Every visible match, in the order of the query.</returns>
+    /// <exception cref="InvalidOperationException">The query has no user, another user than the scope, or already selects ids.</exception>
+    public static IReadOnlyList<BaseItem> GetVisibleCandidates(this ILibraryManager libraryManager, InternalItemsQuery query, ScopedUser scope, IReadOnlyCollection<Guid> candidateIds)
+    {
+        ArgumentNullException.ThrowIfNull(libraryManager);
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(candidateIds);
+        EnsureCallersUser(query, scope);
+        if (query.ItemIds.Length > 0)
+        {
+            throw new InvalidOperationException("The query must not select items by id before it is scoped.");
+        }
+
+        // An empty id list would mean "no id filter".
+        if (candidateIds.Count == 0)
+        {
+            return [];
+        }
+
+        if (scope.IsRestricted)
+        {
+            LibraryRestriction.Restrict(libraryManager, scope, query);
+        }
+        else if (query.ParentId.Equals(Guid.Empty))
+        {
+            libraryManager.ConfigureUserAccess(query, scope.User);
+        }
+
+        query.ItemIds = candidateIds.ToArray();
+        query.SearchTerm = null;
+        query.StartIndex = null;
+        query.Limit = null;
+        return libraryManager.GetItemsResult(query).Items.Where(i => IsVisibleResult(libraryManager, scope, i)).ToList();
     }
 
     /// <summary>
@@ -122,6 +165,21 @@ public static class VisibleItems
     /// <returns><c>true</c> when the caller may see the item.</returns>
     internal static bool IsVisible(ItemLookup lookup, BaseItem item, ScopedUser scope)
         => IsVisible(item, scope.User) && lookup.IsAllowed(scope, item);
+
+    private static BaseItemKind[] GuardedKinds(ScopedUser scope) => scope.IsRestricted ? RestrictedGuarded : Guarded;
+
+    private static void EnsureCallersUser(InternalItemsQuery query, ScopedUser scope)
+    {
+        var user = query.User ?? throw new InvalidOperationException("The query must be scoped to a user.");
+        if (!user.Id.Equals(scope.User.Id))
+        {
+            throw new InvalidOperationException("The query must be scoped to the caller's user.");
+        }
+    }
+
+    private static bool IsVisibleResult(ILibraryManager libraryManager, ScopedUser scope, BaseItem item)
+        => IsVisible(item, scope.User)
+            && (!scope.IsRestricted || !GuardedKinds(scope).Contains(item.GetBaseItemKind()) || LibraryRestriction.IsAllowed(libraryManager, scope, item));
 
     private static QueryResult<BaseItem> Unpaged(ILibraryManager libraryManager, InternalItemsQuery query, Func<BaseItem, bool> visible, int startIndex, int? limit)
     {

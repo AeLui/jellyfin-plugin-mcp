@@ -82,6 +82,9 @@ public class RestrictedToolsTests
         Assert.DoesNotContain(_w.KidsPhysical, topParentIds);
     }
 
+    private SearchTool Search(params BaseItem[] candidates)
+        => new(_w.Users.Object, _w.Settings.Object, _w.UserData.Object, _w.Library.Object, Lookup, FakeSearch.Finding(candidates).Object);
+
     private Task<ToolResult> Run(IMcpTool tool, string json) => tool.ExecuteAsync(Args(json), Principal, CancellationToken.None);
 
     private RestrictedWorld.Movie AllowedMovie(string name)
@@ -171,8 +174,8 @@ public class RestrictedToolsTests
     [Fact]
     public async Task Search_HiddenLibraryId_LooksMissing_AndQueryNarrowed()
     {
-        _w.QueryReturns([_w.AllowedMovie]);
-        var tool = new SearchTool(_w.Users.Object, _w.Settings.Object, _w.UserData.Object, _w.Library.Object, Lookup);
+        _w.QueryReturns([_w.AllowedMovie, _w.HiddenMovie]);
+        var tool = Search(_w.AllowedMovie, _w.HiddenMovie);
 
         await AssertNotFound(tool, $$"""{"query":"a","libraryId":"{{_w.Kids.Id}}"}""");
         var result = await Run(tool, """{"query":"movie"}""");
@@ -187,7 +190,7 @@ public class RestrictedToolsTests
     public async Task Search_AllowedLibraryId_ScopedToThatLibrary()
     {
         _w.QueryReturns([_w.AllowedMovie]);
-        var tool = new SearchTool(_w.Users.Object, _w.Settings.Object, _w.UserData.Object, _w.Library.Object, Lookup);
+        var tool = Search(_w.AllowedMovie);
 
         await Run(tool, $$"""{"query":"movie","libraryId":"{{_w.Movies.Id}}"}""");
 
@@ -201,7 +204,7 @@ public class RestrictedToolsTests
         var shared = _w.Add(new RestrictedWorld.MusicArtist { Id = Guid.NewGuid(), Name = "Shared" });
         var kidsOnly = _w.Add(new RestrictedWorld.MusicArtist { Id = Guid.NewGuid(), Name = "Kids Only" });
         _w.QueryReturns([kidsOnly, shared], byName: [shared]);
-        var tool = new SearchTool(_w.Users.Object, _w.Settings.Object, _w.UserData.Object, _w.Library.Object, Lookup);
+        var tool = Search(kidsOnly, shared);
 
         var result = await Run(tool, """{"query":"s","types":["music_artist"]}""");
 

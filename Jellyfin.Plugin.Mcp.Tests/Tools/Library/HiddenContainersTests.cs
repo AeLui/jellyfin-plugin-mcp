@@ -42,11 +42,16 @@ public class HiddenContainersTests
         _users.Setup(u => u.GetUserById(_user.Id)).Returns(_user);
         _settings.SetupGet(s => s.MaxPageSize).Returns(50);
         _principal = new McpPrincipal(_user.Id, new HashSet<string> { McpScopes.Library });
+        _library.Setup(l => l.ConfigureUserAccess(It.IsAny<InternalItemsQuery>(), _user));
     }
 
     private static ToolArguments Args(string json) => new(JsonDocument.Parse(json).RootElement.Clone());
 
     private ItemLookup Lookup() => new(_library.Object, _views.Object);
+
+    // The library mock ignores the candidate ids, so any candidate makes the tool load what Returns() set up.
+    private SearchTool Search()
+        => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup(), FakeSearch.Finding(new Movie { Id = Guid.NewGuid() }).Object);
 
     private Fakes.Playlist Playlist(string name, Guid owner, bool open = false, params Guid[] sharedWith)
     {
@@ -92,7 +97,7 @@ public class HiddenContainersTests
         var library = Guid.NewGuid();
         _views.Setup(v => v.GetUserViews(It.IsAny<UserViewQuery>())).Returns(new Folder[] { new CollectionFolder { Id = library } });
         Returns(3, other, mine, shared);
-        var tool = new SearchTool(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup());
+        var tool = Search();
         var extra = withLibrary ? $$""","libraryId":"{{library}}" """ : string.Empty;
 
         var result = await tool.ExecuteAsync(Args($$"""{"query":"x","types":["playlist"]{{extra}}}"""), _principal, CancellationToken.None);
@@ -105,7 +110,7 @@ public class HiddenContainersTests
     public async Task Search_BoxSetType_HidesInvisibleCollections()
     {
         Returns(2, BoxSet("private", false), BoxSet("public", true));
-        var tool = new SearchTool(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup());
+        var tool = Search();
 
         var result = await tool.ExecuteAsync(Args("""{"query":"x","types":["box_set"]}"""), _principal, CancellationToken.None);
 
@@ -118,7 +123,7 @@ public class HiddenContainersTests
     {
         var movie = new Movie { Id = Guid.NewGuid(), Name = "Movie" };
         Returns(5, movie, Playlist("secret", Guid.NewGuid()));
-        var tool = new SearchTool(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup());
+        var tool = Search();
 
         var result = await tool.ExecuteAsync(Args("""{"query":"x"}"""), _principal, CancellationToken.None);
 
@@ -127,7 +132,7 @@ public class HiddenContainersTests
         Assert.Contains(BaseItemKind.BoxSet, q.ExcludeItemTypes);
         Assert.Equal(new[] { "Movie" }, Names(result));
 
-        // The mock ignores the exclusion and returns a hidden playlist, so the exact unpaged rerun counts only the movie.
+        // The mock ignores the exclusion and returns a hidden playlist, which must not be counted either.
         Assert.Equal(1, Total(result));
     }
 
@@ -165,19 +170,16 @@ public class HiddenContainersTests
     }
 
     [Fact]
-    public async Task Search_MixedTypes_KeepsSqlPaging()
+    public async Task Search_MixedTypes_CountsOnlyVisibleItems()
     {
-        var movie = new Movie { Id = Guid.NewGuid(), Name = "Movie" };
-        Returns(40, movie, Playlist("secret", Guid.NewGuid()));
-        var tool = new SearchTool(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup());
+        var first = new Movie { Id = Guid.NewGuid(), Name = "First" };
+        var second = new Movie { Id = Guid.NewGuid(), Name = "Second" };
+        Returns(3, first, Playlist("secret", Guid.NewGuid()), second);
 
-        var result = await tool.ExecuteAsync(Args("""{"query":"x","types":["playlist","movie"],"limit":5,"startIndex":2}"""), _principal, CancellationToken.None);
+        var result = await Search().ExecuteAsync(Args("""{"query":"x","types":["playlist","movie"],"limit":5,"startIndex":1}"""), _principal, CancellationToken.None);
 
-        var q = Assert.Single(_queries);
-        Assert.Equal(5, q.Limit);
-        Assert.Equal(2, q.StartIndex);
-        Assert.Equal(new[] { "Movie" }, Names(result));
-        Assert.Equal(39, Total(result));
+        Assert.Equal(new[] { "Second" }, Names(result));
+        Assert.Equal(2, Total(result));
     }
 
     [Fact]

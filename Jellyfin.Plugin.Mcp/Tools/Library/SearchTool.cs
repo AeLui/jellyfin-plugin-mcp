@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.Mcp.Configuration;
 using Jellyfin.Plugin.Mcp.Mcp;
 using MediaBrowser.Controller.Entities;
@@ -18,6 +20,13 @@ public sealed class SearchTool : LibraryToolBase
 {
     private const int MinYear = 1880;
     private const int MaxYearSpan = 200;
+
+    // Search providers return ranked candidates, not pages; filters, access checks and paging apply to this many.
+    private const int MaxCandidates = 500;
+
+    // Left out of untyped searches, which never return them, so they do not use up candidates.
+    private static readonly BaseItemKind[] ByNameKinds =
+        [BaseItemKind.MusicArtist, BaseItemKind.Person, BaseItemKind.Genre, BaseItemKind.MusicGenre, BaseItemKind.Studio];
 
     private static readonly JsonElement Schema = JsonDocument.Parse(
         """
@@ -35,6 +44,7 @@ public sealed class SearchTool : LibraryToolBase
 
     private readonly ILibraryManager _libraryManager;
     private readonly ItemLookup _lookup;
+    private readonly ISearchManager _searchManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchTool"/> class.
@@ -44,11 +54,13 @@ public sealed class SearchTool : LibraryToolBase
     /// <param name="userDataManager">The user data manager.</param>
     /// <param name="libraryManager">The library manager.</param>
     /// <param name="lookup">The visibility-checked item lookup.</param>
-    public SearchTool(IUserManager userManager, IPluginSettings settings, IUserDataManager userDataManager, ILibraryManager libraryManager, ItemLookup lookup)
+    /// <param name="searchManager">The search manager, which asks the installed search providers.</param>
+    public SearchTool(IUserManager userManager, IPluginSettings settings, IUserDataManager userDataManager, ILibraryManager libraryManager, ItemLookup lookup, ISearchManager searchManager)
         : base(userManager, settings, userDataManager)
     {
         _libraryManager = libraryManager;
         _lookup = lookup;
+        _searchManager = searchManager;
     }
 
     private enum SearchType
@@ -80,7 +92,7 @@ public sealed class SearchTool : LibraryToolBase
     public override JsonElement? OutputSchema => OutputSchemas.ItemPage;
 
     /// <inheritdoc />
-    public override Task<ToolResult> ExecuteAsync(ToolArguments args, McpPrincipal principal, CancellationToken ct)
+    public override async Task<ToolResult> ExecuteAsync(ToolArguments args, McpPrincipal principal, CancellationToken ct)
     {
         var term = args.GetRequiredString("query");
         var types = args.GetEnumArray<SearchType>("types");
@@ -99,13 +111,11 @@ public sealed class SearchTool : LibraryToolBase
 
         var query = new InternalItemsQuery(user)
         {
-            SearchTerm = term,
             IncludeItemTypes = types.Select(t => Enum.Parse<BaseItemKind>(t.ToString())).Distinct().ToArray(),
             Genres = genres,
             Recursive = true,
-            StartIndex = startIndex,
-            Limit = limit,
             EnableTotalRecordCount = true,
+            OrderBy = [(ItemSortBy.SortName, SortOrder.Ascending)],
         };
         if (query.IncludeItemTypes.Length == 0)
         {
@@ -123,8 +133,29 @@ public sealed class SearchTool : LibraryToolBase
             query.ParentId = libraryId.Value;
         }
 
-        var result = _libraryManager.GetVisibleItemsResult(query, scope);
-        return Task.FromResult(ToolResult.Json(Page(user, result.TotalRecordCount, result.Items)));
+        var scores = await FindCandidatesAsync(term, query, libraryId, ct).ConfigureAwait(false);
+
+        // OrderByDescending is stable, so equal scores keep the name order of the query.
+        var matches = _libraryManager.GetVisibleCandidates(query, scope, scores.Keys)
+            .OrderByDescending(i => scores.GetValueOrDefault(i.Id))
+            .ToList();
+        return ToolResult.Json(Page(user, matches.Count, matches.Skip(startIndex).Take(limit)));
+    }
+
+    private async Task<Dictionary<Guid, float>> FindCandidatesAsync(string term, InternalItemsQuery query, Guid? libraryId, CancellationToken ct)
+    {
+        var results = await _searchManager.GetSearchResultsAsync(
+            new SearchProviderQuery
+            {
+                SearchTerm = term,
+                UserId = query.User!.Id,
+                IncludeItemTypes = query.IncludeItemTypes,
+                ExcludeItemTypes = query.IncludeItemTypes.Length == 0 ? [.. query.ExcludeItemTypes, .. ByNameKinds] : [],
+                ParentId = libraryId,
+                Limit = MaxCandidates,
+            },
+            ct).ConfigureAwait(false);
+        return results.GroupBy(r => r.ItemId).ToDictionary(g => g.Key, g => g.Max(r => r.Score));
     }
 
     private static int[] YearRange(int? yearFrom, int? yearTo)

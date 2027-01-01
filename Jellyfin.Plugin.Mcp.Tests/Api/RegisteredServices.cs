@@ -26,6 +26,7 @@ internal static class RegisteredServices
         services.AddSingleton(new Mock<MediaBrowser.Model.IO.IFileSystem>().Object);
         services.AddSingleton(new Mock<MediaBrowser.Model.Tasks.ITaskManager>().Object);
         services.AddSingleton(new Mock<ISimilarItemsManager>().Object);
+        services.AddSingleton(new Mock<ISearchManager>().Object);
         services.AddSingleton(new Mock<MediaBrowser.Controller.Collections.ICollectionManager>().Object);
         services.AddSingleton(new Mock<IMediaSourceManager>().Object);
         services.AddSingleton(new Mock<MediaBrowser.Controller.ISystemManager>().Object);

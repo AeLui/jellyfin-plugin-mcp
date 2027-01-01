@@ -39,6 +39,7 @@ public class CatalogueToolsTests
         _users.Setup(u => u.GetUserById(_user.Id)).Returns(_user);
         _settings.SetupGet(s => s.MaxPageSize).Returns(50);
         _principal = new McpPrincipal(_user.Id, new HashSet<string> { McpScopes.Library });
+        _library.Setup(l => l.ConfigureUserAccess(It.IsAny<InternalItemsQuery>(), _user));
     }
 
     private void ViewsContain(params Guid[] ids)
@@ -49,7 +50,7 @@ public class CatalogueToolsTests
 
     private ItemLookup Lookup() => new(_library.Object, _views.Object);
 
-    private SearchTool Search() => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup());
+    private SearchTool Search(FakeSearch? search = null) => new(_users.Object, _settings.Object, _userData.Object, _library.Object, Lookup(), (search ?? FakeSearch.Finding(new Movie { Id = Guid.NewGuid() })).Object);
 
     private BrowseTool Browse() => new(_users.Object, _settings.Object, _userData.Object, Lookup());
 
@@ -64,8 +65,9 @@ public class CatalogueToolsTests
             .Returns(new QueryResult<BaseItem>(0, 0, Array.Empty<BaseItem>()));
         var library = Guid.NewGuid();
         ViewsContain(library);
+        var search = FakeSearch.Finding(new Movie { Id = Guid.NewGuid() });
 
-        var result = await Search().ExecuteAsync(
+        var result = await Search(search).ExecuteAsync(
             Args($$"""{"query":"matrix","types":["movie","music_album"],"genres":["Action"],"yearFrom":1999,"yearTo":2003,"libraryId":"{{library}}","limit":10000,"startIndex":5}"""),
             _principal,
             CancellationToken.None);
@@ -73,7 +75,8 @@ public class CatalogueToolsTests
         Assert.False(result.IsError);
         var q = Assert.Single(queries);
         Assert.Same(_user, q.User);
-        Assert.Equal("matrix", q.SearchTerm);
+        Assert.Equal("matrix", Assert.Single(search.Queries).SearchTerm);
+        Assert.Null(q.SearchTerm);
         Assert.Equal(new[] { BaseItemKind.Movie, BaseItemKind.MusicAlbum }, q.IncludeItemTypes);
         Assert.Equal(new[] { "Action" }, q.Genres);
         Assert.Equal(new[] { 1999, 2000, 2001, 2002, 2003 }, q.Years);
@@ -81,8 +84,8 @@ public class CatalogueToolsTests
         Assert.Null(q.MaxPremiereDate);
         Assert.Equal(library, q.ParentId);
         Assert.True(q.Recursive);
-        Assert.Equal(50, q.Limit);
-        Assert.Equal(5, q.StartIndex);
+        Assert.Null(q.Limit);
+        Assert.Null(q.StartIndex);
     }
 
     [Fact]
@@ -90,12 +93,12 @@ public class CatalogueToolsTests
     {
         var movie = new Movie { Id = Guid.NewGuid(), Name = "The Matrix", ProductionYear = 1999 };
         _library.Setup(l => l.GetItemsResult(It.IsAny<InternalItemsQuery>()))
-            .Returns(new QueryResult<BaseItem>(0, 42, new BaseItem[] { movie }));
+            .Returns(new QueryResult<BaseItem>(0, 1, new BaseItem[] { movie }));
 
-        var result = await Search().ExecuteAsync(Args("""{"query":"matrix"}"""), _principal, CancellationToken.None);
+        var result = await Search(FakeSearch.Finding(movie)).ExecuteAsync(Args("""{"query":"matrix"}"""), _principal, CancellationToken.None);
 
         using var doc = JsonDocument.Parse(result.Text);
-        Assert.Equal(42, doc.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, doc.RootElement.GetProperty("totalCount").GetInt32());
         var item = Assert.Single(doc.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal("The Matrix", item.GetProperty("name").GetString());
         Assert.Equal("movie", item.GetProperty("type").GetString());
@@ -139,14 +142,15 @@ public class CatalogueToolsTests
     [InlineData("""{"query":"x"}""", 20)]
     public async Task Search_ClampsLimit(string json, int expected)
     {
-        InternalItemsQuery? captured = null;
+        var movies = Enumerable.Range(0, 60).Select(i => (BaseItem)new Movie { Id = Guid.NewGuid(), Name = "M" + i }).ToArray();
         _library.Setup(l => l.GetItemsResult(It.IsAny<InternalItemsQuery>()))
-            .Callback<InternalItemsQuery>(q => captured = q)
-            .Returns(new QueryResult<BaseItem>(0, 0, Array.Empty<BaseItem>()));
+            .Returns(new QueryResult<BaseItem>(0, movies.Length, movies));
 
-        await Search().ExecuteAsync(Args(json), _principal, CancellationToken.None);
+        var result = await Search(FakeSearch.Finding(movies)).ExecuteAsync(Args(json), _principal, CancellationToken.None);
 
-        Assert.Equal(expected, captured!.Limit);
+        using var doc = JsonDocument.Parse(result.Text);
+        Assert.Equal(expected, doc.RootElement.GetProperty("items").GetArrayLength());
+        Assert.Equal(60, doc.RootElement.GetProperty("totalCount").GetInt32());
     }
 
     [Fact]
