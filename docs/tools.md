@@ -1,6 +1,6 @@
 # Tool reference
 
-29 tools in four scopes. `tools/list` only returns the tools allowed by the token's scopes, and `tools/call` on an unknown or not-permitted tool is a JSON-RPC error (-32602, `Unknown tool: <name>`), not an `isError` result.
+30 tools in four scopes. `tools/list` only returns the tools allowed by the token's scopes, and `tools/call` on an unknown or not-permitted tool is a JSON-RPC error (-32602, `Unknown tool: <name>`), not an `isError` result.
 
 ## Conventions
 
@@ -34,6 +34,7 @@ Summary of tools:
 | `jellyfin_movie_recommendations` | Recommend movies | library | true / false / true |
 | `jellyfin_list_collections` | List collections | library | true / false / true |
 | `jellyfin_get_media_tracks` | Get audio and subtitle tracks | library | true / false / true |
+| `jellyfin_get_chapters` | Get chapters and segments | library | true / false / true |
 | `jellyfin_list_sessions` | List devices | playback | true / false / true |
 | `jellyfin_play` | Play on device | playback | false / false / false |
 | `jellyfin_playback_control` | Control playback | playback | false / false / true |
@@ -61,15 +62,23 @@ All library tools are read-only and run as the token's user.
 
 ### jellyfin_search
 
-Search the library by text, optionally filtered by type, genre, production year range or library.
+Search the library by text, by filters, or both. At least one of `query`, `libraryId` or a filter is required (`Provide 'query' or at least one filter` otherwise); different filters are combined with AND, the values inside one list with OR.
 
 | Parameter | Type | Req | Default | Notes |
 |---|---|---|---|---|
-| `query` | string | yes | | Text to search for. |
-| `types` | string[] | no | all except playlists and collections | Any of `movie`, `series`, `season`, `episode`, `audio`, `music_album`, `music_artist`, `playlist`, `box_set`. Playlists and collections are only searched when listed here, and then only those the user can see. |
+| `query` | string | no | | Text to search for. Blank counts as absent. |
+| `types` | string[] | no | with `query`, all except playlists, collections and artists; without it, `movie` and `series` | Any of `movie`, `series`, `season`, `episode`, `audio`, `music_album`, `music_artist`, `playlist`, `box_set`. Playlists and collections are only searched when listed here, and then only those the user can see. |
 | `genres` | string[] | no | | Restrict to these genres. |
 | `yearFrom` | integer | no | | Earliest production year; without `yearTo` runs to the current year. |
 | `yearTo` | integer | no | | Latest production year; without `yearFrom` starts at 1880. Years must be 1 to 9999, `yearFrom` must not exceed `yearTo`, and the span must be fewer than 200 years. |
+| `played` | boolean | no | | `true` watched, `false` unwatched. |
+| `favorite` | boolean | no | | `true` favorites, `false` the rest. |
+| `minCommunityRating` | number | no | | 0 to 10. Items without a rating are left out. |
+| `is4k` | boolean | no | | Only `true` is accepted. |
+| `audioLanguages` | string[] | no | | Any of these languages: ISO code or English name (`es`, `spa`, `Spanish`), or `und` for tracks without a language. |
+| `subtitleLanguages` | string[] | no | | Same as `audioLanguages`, for subtitles. |
+| `sortBy` | string | no | `relevance` with `query`, else `name` | `relevance` (only with `query`), `name`, `date_added`, `premiere_date`, `community_rating`, `runtime`, `random`. |
+| `sortOrder` | string | no | `asc` | `asc`, `desc`; not allowed with `relevance` or `random`. |
 | `libraryId` | string | no | | Restrict to one library; must be an id returned by `jellyfin_list_libraries` (anything else, including root folders, is `Item not found`). |
 | `limit`, `startIndex` | integer | no | 20, 0 | Paging. |
 
@@ -77,8 +86,15 @@ Search the library by text, optionally filtered by type, genre, production year 
 {"name":"jellyfin_search","arguments":{"query":"blade runner","types":["movie"]}}
 ```
 ```json
+{"name":"jellyfin_search","arguments":{"types":["movie"],"genres":["Science Fiction"],"played":false,"minCommunityRating":7,"audioLanguages":["Spanish"],"sortBy":"community_rating","sortOrder":"desc"}}
+```
+```json
 {"totalCount":2,"items":[{"id":"a1b2...","name":"Blade Runner","type":"movie","year":1982,"runtimeMinutes":117.0,"played":true,"favorite":false}]}
 ```
+
+- **With `query`**, the text is answered by Jellyfin's search providers, including installed search plugins. Filters, sorting and paging apply to their 500 best candidates, so `totalCount` can be lower than the real number of matches for a very broad term. Leave `query` out when filters are enough.
+- **Languages and `is4k`** also match through an alternate version of the item, and a series matches when at least one of its episodes does.
+- **`random`** shuffles again on every call, so paging through it can repeat items.
 
 ### jellyfin_browse
 
@@ -273,6 +289,23 @@ Audio tracks have `index`, `displayTitle`, `language`, `title`, `codec`, `channe
 ```
 ```json
 {"itemId":"a1b2...","audioTracks":[{"index":1,"displayTitle":"English - AAC - Stereo - Default","language":"eng","codec":"aac","channels":2,"isDefault":true,"isForced":false},{"index":2,"displayTitle":"Spanish - AAC - Stereo","language":"spa","title":"Spanish","codec":"aac","channels":2,"isDefault":false,"isForced":false}],"subtitleTracks":[{"index":3,"displayTitle":"English - SUBRIP","language":"eng","codec":"subrip","isDefault":false,"isForced":false,"isExternal":false,"isHearingImpaired":false}]}
+```
+
+### jellyfin_get_chapters
+
+List the chapters and media segments (intro, recap, commercial, preview, outro) of a movie, episode, other video, song or audiobook, from its main version. Other item types return `Chapters are only available for video and audio items`.
+
+| Parameter | Type | Req | Default | Notes |
+|---|---|---|---|---|
+| `itemId` | string | yes | | Video or audio item. |
+
+Chapters have `number` (from 1), `name` (when there is one) and `startMinutes`; segments have `type` (`intro`, `outro`, `recap`, `preview`, `commercial`, `unknown`), `startMinutes` and `endMinutes`. Times have three decimals so they can be passed to `jellyfin_playback_control` as `positionMinutes`: seek to the `endMinutes` of the intro to skip it. Both lists are always present, and empty when the server has no data; segments need a media segment provider on the server.
+
+```json
+{"name":"jellyfin_get_chapters","arguments":{"itemId":"a1b2..."}}
+```
+```json
+{"itemId":"a1b2...","chapters":[{"number":1,"name":"Opening","startMinutes":0},{"number":2,"startMinutes":4.217}],"segments":[{"type":"intro","startMinutes":1.5,"endMinutes":3.004}]}
 ```
 
 ---

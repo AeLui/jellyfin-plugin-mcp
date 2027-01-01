@@ -59,11 +59,11 @@ The token dialog in the plugin page shows the plugin commands and generates both
 
 ## Scopes and tools
 
-29 tools and 4 prompts in four scopes. A token only sees the tools and prompts its scopes allow.
+30 tools and 4 prompts in four scopes. A token only sees the tools and prompts its scopes allow.
 
 | Scope | Tools | Purpose |
 |---|---|---|
-| `library` | 13 | Read-only: search, browse, details, people, recent, next up, continue watching, history, similar items, movie recommendations, collections, audio and subtitle tracks |
+| `library` | 14 | Read-only: search and filter, browse, details, people, recent, next up, continue watching, history, similar items, movie recommendations, collections, audio and subtitle tracks, chapters and intro/outro segments |
 | `playback` | 4 | List sessions, play (with audio and subtitle track choice), control playback and switch tracks, show a message |
 | `manage` | 4 | The user's own watch state and favorites, plus playlists the user owns or may edit |
 | `admin` | 8 | Users, scheduled tasks, library scan, metadata refresh, server status, all users' sessions, activity log (administrators only) |

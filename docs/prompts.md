@@ -15,7 +15,7 @@ All arguments are optional strings, as MCP prompt arguments are. Empty values co
 
 ## movie_night
 
-Pick a movie the user has not watched yet. The model uses `jellyfin_movie_recommendations`, `jellyfin_search`, `jellyfin_browse` with `filter: "unplayed"` and `jellyfin_get_item`, and proposes three options with one line each on why they fit.
+Pick a movie the user has not watched yet. The model uses `jellyfin_movie_recommendations`, `jellyfin_search` with `played: false` and `jellyfin_get_item`, and proposes three options with one line each on why they fit.
 
 | Argument | Type | Default | Notes |
 |---|---|---|---|

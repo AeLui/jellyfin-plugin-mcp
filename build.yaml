@@ -11,7 +11,7 @@ description: >
   next, search movies, shows and music, check what was recently added or what
   you watched last week, start or pause playback on any of your devices,
   manage playlists, favorites and watched status, and, as an administrator,
-  run scheduled tasks and library scans. 29 tools in four scopes (library,
+  run scheduled tasks and library scans. 30 tools in four scopes (library,
   playback, manage, admin), plus four ready-made prompts such as movie night
   and what's new. Every access token belongs to one Jellyfin user
   and only sees what that user can see, optionally limited

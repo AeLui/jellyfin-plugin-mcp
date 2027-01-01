@@ -44,10 +44,10 @@ python3 -I -m unittest discover -s scripts
 
 1. Create a class in `Tools/<Scope>/` deriving from that scope's base (`LibraryToolBase`, `PlaybackToolBase`, `ManageToolBase`, `AdminToolBase`), which derive from `JellyfinToolBase`.
 2. Define `Name`, `Description`, a JSON `InputSchema`, `Annotations` and `ExecuteAsync`. Parse arguments only through `ToolArguments`; throw `ToolException` for user errors.
-3. Resolve the caller with `GetScopedUser(principal)` and check every supplied item id with `ItemLookup.GetVisible(scope, id)`; run list queries through `VisibleItems.GetVisibleItemsResult(query, scope)`, and filter results of other Jellyfin services (similar items, next up, playlist entries) with `ItemLookup.IsAllowed`; folder ids used as a query parent go through `GetVisibleContainer`, and library ids through `EnsureUserLibrary`.
+3. Resolve the caller with `GetScopedUser(principal)` and check every supplied item id with `ItemLookup.GetVisible(scope, id)`; run list queries through `VisibleItems.GetVisibleItemsResult(query, scope)` (or `GetVisibleCandidates` for ids from a search provider; never set `ItemIds` yourself), and filter results of other Jellyfin services (similar items, next up, playlist entries) with `ItemLookup.IsAllowed`; folder ids used as a query parent go through `GetVisibleContainer`, and library ids through `EnsureUserLibrary`.
 4. No manual registration is needed: `PluginServiceRegistrator` registers every non-abstract `IMcpTool` in the assembly.
 5. Write tests, including user scoping (a user must not reach items or sessions outside their access), a library-restricted token (`RestrictedWorld` in the tests sets one up) and bad arguments.
-6. Update [tools.md](tools.md) and the tool-count test (currently 29 tools).
+6. Update [tools.md](tools.md) and the tool-count test (currently 30 tools).
 
 ## Tests
 
@@ -70,13 +70,13 @@ Checklist:
 
 1. The plugin appears as **MCP Server** in Dashboard > Plugins and its page loads.
 2. Create a token for the non-admin test user with `library` and `playback`; the dialog shows the plugin commands, both snippets and the agent skill link.
-3. `claude mcp add --transport http jellyfin-dev http://localhost:8096/mcp --header "Authorization: Bearer <token>"`; in Claude Code, `/mcp` shows the server connected with 13 tools (9 library + 4 playback).
+3. `claude mcp add --transport http jellyfin-dev http://localhost:8096/mcp --header "Authorization: Bearer <token>"`; in Claude Code, `/mcp` shows the server connected with 18 tools (14 library + 4 playback).
 4. Ask Claude to search the test library and get an item: results are correct, and an item in a library hidden from that user is not returned (also try its id directly).
 5. Revoke the token in the plugin page; the next call fails with 401.
 6. `curl -i http://localhost:8096/mcp` answers 405.
 7. As admin, fetch the real root folder id from `GET /Items/Root` and pass it as `libraryId` to `jellyfin_search` and `jellyfin_recently_added` and as `parentId` to `jellyfin_browse` with the restricted user's token: each must answer `Item not found` and list nothing from the hidden library.
 8. With the restricted user's token, `jellyfin_browse` a normal library, the Playlists view and the Collections view (ids from `jellyfin_list_libraries`): the lists are not empty, and another user's private playlist and items of a hidden library must not appear. Also call `jellyfin_get_person` with an actor credited only in the hidden library: `Item not found`.
-9. Optional: with an admin token holding all scopes, `/mcp` lists 29 tools, each with a `title` and an `outputSchema`, and `tools/call` results carry `structuredContent`; a `manage` token can create a playlist; with Log tool calls on, the Jellyfin log shows one line per call and no tokens.
+9. Optional: with an admin token holding all scopes, `/mcp` lists 30 tools, each with a `title` and an `outputSchema`, and `tools/call` results carry `structuredContent`; a `manage` token can create a playlist; with Log tool calls on, the Jellyfin log shows one line per call and no tokens.
 
 Fix any defect with a test first.
 

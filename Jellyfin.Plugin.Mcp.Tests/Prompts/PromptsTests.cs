@@ -74,9 +74,14 @@ public class PromptsTests
         var message = new MovieNightPrompt().Render(PromptArguments.Empty, Library);
 
         Assert.Equal("Movie night", message.Description);
-        foreach (var expected in new[] { "jellyfin_movie_recommendations", "jellyfin_search", "jellyfin_browse", "jellyfin_list_libraries", "jellyfin_get_item", "unplayed", "three" })
+        foreach (var expected in new[] { "jellyfin_movie_recommendations", "jellyfin_search", "played set to false", "jellyfin_get_item", "three" })
         {
             Assert.Contains(expected, message.Text, StringComparison.Ordinal);
+        }
+
+        foreach (var unexpected in new[] { "jellyfin_browse", "jellyfin_list_libraries", "unplayed" })
+        {
+            Assert.DoesNotContain(unexpected, message.Text, StringComparison.Ordinal);
         }
 
         Assert.EndsWith("Reply in the user's language.", message.Text, StringComparison.Ordinal);

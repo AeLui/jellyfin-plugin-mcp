@@ -63,9 +63,8 @@ public sealed class MovieNightPrompt : IMcpPrompt
         }
 
         text.Append(" Find candidates with jellyfin_movie_recommendations and drop items whose played is true.")
-            .Append(" Widen the pool with jellyfin_search using types [\"movie\"]")
-            .Append(genre is null ? string.Empty : " and genres set to that genre")
-            .Append(", and with jellyfin_browse using filter \"unplayed\" on the movie libraries from jellyfin_list_libraries.")
+            .Append(" Widen the pool with jellyfin_search using types [\"movie\"], played set to false")
+            .Append(genre is null ? "." : " and genres set to that genre.")
             .Append(" Use jellyfin_get_item to check the overview and genres")
             .Append(mood is null ? "." : " against the mood.")
             .Append(" Propose three options, each with one line on why it fits; when unsure, prefer a higher communityRating.");
