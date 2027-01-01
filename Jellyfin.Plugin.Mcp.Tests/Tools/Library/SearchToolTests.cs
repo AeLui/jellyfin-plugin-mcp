@@ -104,8 +104,25 @@ public class SearchToolTests
         Assert.Equal(library, Assert.Single(_queries).ParentId);
     }
 
+    // Search providers match the parents stored with an item, which are never views, and by-name artists have none.
+    [Theory]
+    [InlineData(true, "playlist")]
+    [InlineData(false, "music_artist")]
+    public async Task Text_WithLibraryProvidersCannotMatch_ScopesOnlyTheItemQuery(bool isView, string type)
+    {
+        var library = Guid.NewGuid();
+        Folder folder = isView ? new UserView { Id = library } : new CollectionFolder { Id = library };
+        _views.Setup(v => v.GetUserViews(It.IsAny<UserViewQuery>())).Returns(new[] { folder });
+        Found("A", 50);
+
+        await Run($$"""{"query":"a","types":["{{type}}"],"libraryId":"{{library}}"}""");
+
+        Assert.Null(Assert.Single(_search.Queries).ParentId);
+        Assert.Equal(library, Assert.Single(_queries).ParentId);
+    }
+
     [Fact]
-    public async Task Text_WithoutTypes_ExcludesContainersAndByNameKinds()
+    public async Task Text_WithoutTypes_ExcludesContainersAndByNameKindsButNotArtists()
     {
         Found("A", 50);
 
@@ -113,7 +130,7 @@ public class SearchToolTests
 
         BaseItemKind[] expected =
         [
-            BaseItemKind.Playlist, BaseItemKind.BoxSet, BaseItemKind.MusicArtist, BaseItemKind.Person,
+            BaseItemKind.Playlist, BaseItemKind.BoxSet, BaseItemKind.Person,
             BaseItemKind.Genre, BaseItemKind.MusicGenre, BaseItemKind.Studio,
         ];
         Assert.Equal(expected.Order(), Assert.Single(_search.Queries).ExcludeItemTypes.Order());
@@ -216,6 +233,7 @@ public class SearchToolTests
         Assert.Equal(7.5, q.MinCommunityRating);
         Assert.True(q.Is4K);
         Assert.False(q.IncludeOwnedItems);
+        Assert.False(q.IsVirtualItem);
     }
 
     [Theory]
@@ -245,10 +263,27 @@ public class SearchToolTests
         Assert.Equal(new[] { "de", "ger", "deu", "und" }, Assert.Single(_queries).AudioLanguages);
     }
 
+    // Jellyfin stores the regional code for external files such as Movie.pt-BR.srt.
+    [Theory]
+    [InlineData("pt", "pt", "por", "pt-pt", "pt-br")]
+    [InlineData("pt-BR", "pt-br", "por")]
+    public async Task Languages_IncludeRegionalCodes(string language, params string[] expected)
+    {
+        CultureDto portuguese = new("Portuguese", "Portuguese", "pt", ["por"]);
+        CultureDto brazilian = new("pt-br", "Portuguese (Brazil)", "pt-br", ["por"]);
+        _localization.Setup(l => l.FindLanguageInfo("pt")).Returns(portuguese);
+        _localization.Setup(l => l.FindLanguageInfo("pt-BR")).Returns(brazilian);
+        _localization.Setup(l => l.GetCultures()).Returns([portuguese, new CultureDto("pt-pt", "Portuguese (Portugal)", "pt-pt", ["por"]), brazilian, new CultureDto("None", "None", string.Empty, ["xxx"])]);
+
+        await Run($$"""{"subtitleLanguages":["{{language}}"]}""");
+
+        Assert.Equal(expected, Assert.Single(_queries).SubtitleLanguages);
+    }
+
     // Jellyfin 12.4 only matches its full display names, such as "Spanish; Castilian".
     [Theory]
-    [InlineData("Spanish", "es", "spa")]
-    [InlineData("castilian", "es", "spa")]
+    [InlineData("Spanish", "es", "spa", "es-419")]
+    [InlineData("castilian", "es", "spa", "es-419")]
     [InlineData("Greek", "el", "ell")]
     [InlineData("Occitan", "oc", "oci")]
     [InlineData("Dutch", "nl", "nld", "dut")]

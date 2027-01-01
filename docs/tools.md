@@ -67,7 +67,7 @@ Search the library by text, by filters, or both. At least one of `query`, `libra
 | Parameter | Type | Req | Default | Notes |
 |---|---|---|---|---|
 | `query` | string | no | | Text to search for. Blank counts as absent. |
-| `types` | string[] | no | with `query`, all except playlists, collections and artists; without it, `movie` and `series` | Any of `movie`, `series`, `season`, `episode`, `audio`, `music_album`, `music_artist`, `playlist`, `box_set`. Playlists and collections are only searched when listed here, and then only those the user can see. |
+| `types` | string[] | no | with `query`, all except playlists and collections; without it, `movie` and `series` | Any of `movie`, `series`, `season`, `episode`, `audio`, `music_album`, `music_artist`, `playlist`, `box_set`. Playlists and collections are only searched when listed here, and then only those the user can see. |
 | `genres` | string[] | no | | Restrict to these genres. |
 | `yearFrom` | integer | no | | Earliest production year; without `yearTo` runs to the current year. |
 | `yearTo` | integer | no | | Latest production year; without `yearFrom` starts at 1880. Years must be 1 to 9999, `yearFrom` must not exceed `yearTo`, and the span must be fewer than 200 years. |
@@ -75,7 +75,7 @@ Search the library by text, by filters, or both. At least one of `query`, `libra
 | `favorite` | boolean | no | | `true` favorites, `false` the rest. |
 | `minCommunityRating` | number | no | | 0 to 10. Items without a rating are left out. |
 | `is4k` | boolean | no | | Only `true` is accepted. |
-| `audioLanguages` | string[] | no | | Any of these languages: ISO code or English name (`es`, `spa`, `Spanish`), or `und` for tracks without a language. |
+| `audioLanguages` | string[] | no | | Any of these languages: ISO code or English name (`es`, `spa`, `Spanish`), or `und` for tracks without a language. A language includes its regional variants (`pt` also finds `pt-BR`). |
 | `subtitleLanguages` | string[] | no | | Same as `audioLanguages`, for subtitles. |
 | `sortBy` | string | no | `relevance` with `query`, else `name` | `relevance` (only with `query`), `name`, `date_added`, `premiere_date`, `community_rating`, `runtime`, `random`. |
 | `sortOrder` | string | no | `asc` | `asc`, `desc`; not allowed with `relevance` or `random`. |

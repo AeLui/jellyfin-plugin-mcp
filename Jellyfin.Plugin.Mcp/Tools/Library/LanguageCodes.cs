@@ -36,10 +36,19 @@ internal static class LanguageCodes
         return culture is null
             ? throw new ToolException($"Invalid argument '{argumentName}': unknown language")
             : culture.ThreeLetterISOLanguageNames
+                .Concat(RegionalCodes(localization, culture.TwoLetterISOLanguageName))
                 .Prepend(culture.TwoLetterISOLanguageName)
                 .Where(c => !string.IsNullOrEmpty(c))
                 .Select(c => c.ToLowerInvariant());
     }
+
+    // External files such as Movie.pt-BR.srt are stored with the regional code (v12.4 ExternalPathParser), not with "por".
+    private static IEnumerable<string> RegionalCodes(ILocalizationManager localization, string? twoLetterCode)
+        => string.IsNullOrEmpty(twoLetterCode)
+            ? []
+            : localization.GetCultures()
+                .Select(c => c.TwoLetterISOLanguageName)
+                .Where(c => c is not null && c.StartsWith(twoLetterCode + "-", StringComparison.OrdinalIgnoreCase));
 
     // FindLanguageInfo (v12.4) only knows whole display names: "Spanish; Castilian", "Greek, Modern (1453-)".
     // Languages with a two-letter code go first, so that "Dutch" is not "Dutch, Middle (ca.1050-1350)".

@@ -170,17 +170,15 @@ public sealed class ItemLookup
     /// </summary>
     /// <param name="scope">The user and the token's library restriction.</param>
     /// <param name="id">The library id supplied by the caller.</param>
+    /// <returns>The library: a media library folder, or a user view such as Playlists or a grouped library.</returns>
     /// <exception cref="ToolException">The id is not one of the user's libraries.</exception>
-    public void EnsureUserLibrary(ScopedUser scope, Guid id)
+    public Folder EnsureUserLibrary(ScopedUser scope, Guid id)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        var ids = scope.IsRestricted
-            ? AllowedLibraries(scope).Select(l => l.Id)
-            : _userViewManager.GetUserViews(new UserViewQuery { User = scope.User }).Select(v => v.Id);
-        if (!ids.Contains(id))
-        {
-            throw new ToolException("Item not found");
-        }
+        IEnumerable<Folder> libraries = scope.IsRestricted
+            ? AllowedLibraries(scope)
+            : _userViewManager.GetUserViews(new UserViewQuery { User = scope.User });
+        return libraries.FirstOrDefault(l => l.Id.Equals(id)) ?? throw new ToolException("Item not found");
     }
 
     private bool IsVisiblePerson(ScopedUser scope, Person person)

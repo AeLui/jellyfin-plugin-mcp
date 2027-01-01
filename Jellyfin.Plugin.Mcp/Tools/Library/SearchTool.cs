@@ -28,7 +28,7 @@ public sealed class SearchTool : LibraryToolBase
 
     // Left out of untyped searches, which never return them, so they do not use up candidates.
     private static readonly BaseItemKind[] ByNameKinds =
-        [BaseItemKind.MusicArtist, BaseItemKind.Person, BaseItemKind.Genre, BaseItemKind.MusicGenre, BaseItemKind.Studio];
+        [BaseItemKind.Person, BaseItemKind.Genre, BaseItemKind.MusicGenre, BaseItemKind.Studio];
 
     private static readonly JsonElement Schema = JsonDocument.Parse(
         """
@@ -138,10 +138,7 @@ public sealed class SearchTool : LibraryToolBase
         var order = Order(sortBy, args.GetEnum<SortDirection>("sortOrder"), term is not null);
         var scope = GetScopedUser(principal);
         var user = scope.User;
-        if (libraryId is not null)
-        {
-            _lookup.EnsureUserLibrary(scope, libraryId.Value);
-        }
+        var library = libraryId is null ? null : _lookup.EnsureUserLibrary(scope, libraryId.Value);
 
         var query = BuildQuery(user, filters, libraryId, order);
         if (term is null)
@@ -164,7 +161,7 @@ public sealed class SearchTool : LibraryToolBase
             query.ExcludeItemTypes = VisibleItems.ExcludedKinds();
         }
 
-        var scores = await FindCandidatesAsync(term, query, libraryId, ct).ConfigureAwait(false);
+        var scores = await FindCandidatesAsync(term, query, library, ct).ConfigureAwait(false);
         var matches = _libraryManager.GetVisibleCandidates(query, scope, scores.Keys);
         if (sortBy == SortKey.Relevance)
         {
@@ -188,6 +185,9 @@ public sealed class SearchTool : LibraryToolBase
             AudioLanguages = filters.AudioLanguages,
             SubtitleLanguages = filters.SubtitleLanguages,
             Recursive = true,
+
+            // Without this, a search without text lists missing and unaired episodes; text providers leave them out.
+            IsVirtualItem = false,
             EnableTotalRecordCount = true,
             OrderBy = order,
         };
@@ -256,8 +256,11 @@ public sealed class SearchTool : LibraryToolBase
             LanguageCodes.Resolve(_localization, "subtitleLanguages", args.GetStringArray("subtitleLanguages")));
     }
 
-    private async Task<Dictionary<Guid, float>> FindCandidatesAsync(string term, InternalItemsQuery query, Guid? libraryId, CancellationToken ct)
+    private async Task<Dictionary<Guid, float>> FindCandidatesAsync(string term, InternalItemsQuery query, Folder? library, CancellationToken ct)
     {
+        // Providers match the parents stored with an item (v12.4 SqlSearchProvider). Those never include a user view
+        // (Playlists, grouped libraries), and by-name artists have none, so then only the item query applies the library.
+        var providerCanMatch = library is CollectionFolder && !query.IncludeItemTypes.Contains(BaseItemKind.MusicArtist);
         var results = await _searchManager.GetSearchResultsAsync(
             new SearchProviderQuery
             {
@@ -265,7 +268,7 @@ public sealed class SearchTool : LibraryToolBase
                 UserId = query.User!.Id,
                 IncludeItemTypes = query.IncludeItemTypes,
                 ExcludeItemTypes = query.IncludeItemTypes.Length == 0 ? [.. query.ExcludeItemTypes, .. ByNameKinds] : [],
-                ParentId = libraryId,
+                ParentId = providerCanMatch ? library!.Id : null,
                 Limit = MaxCandidates,
             },
             ct).ConfigureAwait(false);
