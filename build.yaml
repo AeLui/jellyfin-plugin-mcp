@@ -1,7 +1,7 @@
 ---
 name: "MCP Server"
 guid: "08dd6fbf-c026-48c9-9405-824c3906df09"
-version: "1.0.1.0"
+version: "1.1.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "Let AI assistants like Claude search your library, control playback and manage playlists."
@@ -23,6 +23,10 @@ owner: "AeLui"
 artifacts:
 - "Jellyfin.Plugin.Mcp.dll"
 changelog: >
-  1.0.1: maintenance release, with no changes to tools or result shapes.
-  Updates the build analyzers and test dependencies (no known
-  vulnerabilities in the plugin's dependencies).
+  1.1.0: better search and a new chapters tool. jellyfin_search now uses
+  Jellyfin's own search, including installed search plugins, and returns the
+  best matches first. The text is optional: filter by watched, favorite,
+  rating, 4K, audio or subtitle language, and sort by date, rating, runtime
+  and more. New tool jellyfin_get_chapters lists chapters and intro, recap
+  and outro segments, so the assistant can skip an intro or jump to a
+  chapter. No changes to existing result shapes.
